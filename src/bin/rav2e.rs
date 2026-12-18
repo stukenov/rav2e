@@ -1,5 +1,6 @@
 //! Command-line front end: y4m in, AV2 OBU stream out.
 
+use same_file::Handle;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::process::ExitCode;
@@ -20,6 +21,24 @@ fn main() -> ExitCode {
     }
 }
 
+// Keep the checked file open through the write, even if its path changes.
+fn open_output(path: &str) -> std::io::Result<Handle> {
+    Handle::from_file(
+        File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?,
+    )
+}
+
+fn truncate(file: &File) -> std::io::Result<()> {
+    if file.metadata()?.is_file() {
+        file.set_len(0)?;
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let (mut input, mut output, mut recon_path, mut qidx) = (None, None, None, 128u8);
@@ -38,11 +57,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (input, output) = (input.ok_or(USAGE)?, output.ok_or(USAGE)?);
 
-    let src = rav2e::frame::read_y4m_frame(&mut BufReader::new(File::open(&input)?))?;
+    let input = Handle::from_path(input)?;
+    let src = rav2e::frame::read_y4m_frame(&mut BufReader::new(input.as_file()))?;
     let enc = rav2e::encode_still(&src, qidx)?;
-    File::create(&output)?.write_all(&enc.bitstream)?;
-    if let Some(path) = recon_path {
-        let mut w = BufWriter::new(File::create(path)?);
+
+    let mut output = open_output(&output)?;
+    if output == input {
+        return Err("input and output must be different files".into());
+    }
+    let recon = recon_path.as_deref().map(open_output).transpose()?;
+    if let Some(file) = &recon {
+        if file == &input || file == &output {
+            return Err("--recon must differ from both input and output".into());
+        }
+    }
+
+    // Validate all three identities before truncating either destination.
+    truncate(output.as_file())?;
+    output.as_file_mut().write_all(&enc.bitstream)?;
+    if let Some(mut file) = recon {
+        truncate(file.as_file())?;
+        let mut w = BufWriter::new(file.as_file_mut());
         rav2e::frame::write_y4m(&mut w, &[&enc.recon])?;
     }
     eprintln!(
