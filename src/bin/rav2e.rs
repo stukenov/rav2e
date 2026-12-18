@@ -26,7 +26,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "-o" | "--output" => output = args.next(),
-            "--recon" => recon_path = args.next(),
+            "--recon" => {
+                let path = args
+                    .next()
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or("--recon requires a filename")?;
+                recon_path = Some(path);
+            }
             "--qidx" => qidx = args.next().ok_or(USAGE)?.parse()?,
             "-h" | "--help" => {
                 println!("{USAGE}");
