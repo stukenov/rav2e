@@ -419,15 +419,23 @@ impl Coder<'_> {
     ) -> (u8, bool, u64) {
         let stride = st.recon.plane_width(pl);
         let recon = &st.recon.planes[pl];
-        let top =
-            (y > 0).then(|| recon[(y - 1) * stride + x..(y - 1) * stride + x + size].to_vec());
-        let left = (x > 0).then(|| {
-            (0..size)
-                .map(|i| recon[(y + i) * stride + x - 1])
-                .collect::<Vec<_>>()
+        // The top edge is contiguous. Gather the strided left edge into
+        // scratch space bounded by the superblock size.
+        let top = (y > 0).then(|| {
+            let start = (y - 1) * stride + x;
+            &recon[start..start + size]
         });
+        let mut column = [0u8; SB];
+        let left = if x > 0 {
+            for (i, pixel) in column[..size].iter_mut().enumerate() {
+                *pixel = recon[(y + i) * stride + x - 1];
+            }
+            Some(&column[..size])
+        } else {
+            None
+        };
         let mut out = vec![0u8; size * size];
-        crate::shared::predict_dc(&mut out, size, top.as_deref(), left.as_deref());
+        crate::shared::predict_dc(&mut out, size, top, left);
 
         let src = &self.src.planes[pl];
         let residual: Vec<i32> = (0..size * size)
