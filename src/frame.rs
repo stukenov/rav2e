@@ -51,7 +51,7 @@ pub fn read_y4m_frame(r: &mut impl BufRead) -> io::Result<Frame> {
         match f.split_at(1) {
             ("W", v) => width = v.parse().map_err(|_| bad("bad width"))?,
             ("H", v) => height = v.parse().map_err(|_| bad("bad height"))?,
-            ("C", v) if !v.starts_with("420") => {
+            ("C", v) if !matches!(v, "420" | "420jpeg" | "420mpeg2" | "420paldv") => {
                 return Err(bad("only 8-bit 4:2:0 y4m is supported"));
             }
             _ => {}
@@ -86,4 +86,27 @@ pub fn write_y4m(w: &mut impl Write, frames: &[&Frame]) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn y4m_accepts_only_supported_chroma_formats() {
+        let read = |tag: &str| {
+            let mut data = format!("YUV4MPEG2 W2 H2 {tag}\nFRAME\n").into_bytes();
+            data.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+            read_y4m_frame(&mut &data[..])
+        };
+        for tag in ["", "C420", "C420jpeg", "C420mpeg2", "C420paldv"] {
+            assert_eq!(
+                read(tag).unwrap().planes,
+                [vec![1, 2, 3, 4], vec![5], vec![6]]
+            );
+        }
+        for tag in ["C420p10", "C420p12", "C420p16", "C422", "C444"] {
+            assert_eq!(read(tag).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+    }
 }
