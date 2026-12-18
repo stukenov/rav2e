@@ -44,6 +44,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = recon_path {
         let mut w = BufWriter::new(File::create(path)?);
         rav2e::frame::write_y4m(&mut w, &[&enc.recon])?;
+        w.flush()?;
     }
     eprintln!(
         "{}x{} qidx {}: {} bytes",
