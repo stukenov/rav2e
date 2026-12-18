@@ -251,7 +251,7 @@ pub fn write_coefs<W: SymbolWriter>(
         let shift = slh + 2;
         let mask = (4usize << slh) - 1;
         let hi_to_low: u32 = if chroma { 1 } else { 10 };
-        let mut lv = vec![0i8; 1089];
+        let mut lv = [0i8; 1089];
 
         // CDF banks in `coef.data` (rav2d decode_coefs): lo token base and
         // stride, lo symbol count, hi (base-range) bank, and the token limit.
